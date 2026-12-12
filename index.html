@@ -57,6 +57,11 @@ nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;st
 #modal .glass{max-width:420px;width:100%;margin:0;background:var(--bg);animation:pop .25s ease}
 @keyframes pop{from{transform:scale(.94);opacity:0}}
 @media(prefers-reduced-motion:reduce){#modal .glass{animation:none}}
+.dh{font-size:12px;color:var(--mut);padding:14px 0 4px}
+.tx{display:flex;align-items:center;gap:12px;padding:9px 0}
+.av{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--pink2),var(--pink));color:#fff;display:grid;place-items:center;font-weight:700;flex:0 0 auto}
+.tx .n{flex:1;min-width:0;font-weight:600}.tx .n span{display:block;font-weight:400;color:var(--mut);font-size:12px}
+.tx b{font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -65,12 +70,13 @@ nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;st
   <h1>Mis finanzas</h1>
   <p class="sub" id="cyc"></p>
 
-  <section id="home" class="glass">
+  <div id="home"><section class="glass">
     <div class="sub">Disponible esta quincena</div>
     <div class="big" id="avail"></div>
     <div class="grid3" id="sum"></div>
     <p class="sub" id="next" style="margin-top:14px"></p>
   </section>
+  <section class="glass"><h2>Historial</h2><div id="hist"></div></section></div>
 
   <section id="p-ing" class="panel" hidden>
     <div class="glass"><h2>Salario neto</h2>
@@ -142,11 +148,30 @@ function cycle(date){const ref=pd(S.ref),len=Math.max(1,+S.len||14);
   const diff=Math.round((Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-Date.UTC(ref.getFullYear(),ref.getMonth(),ref.getDate()))/864e5);
   const n=Math.floor(diff/len),start=addD(ref,n*len);return{start,end:addD(start,len-1),next:addD(start,len)}}
 const inC=(s,c)=>s>=fd(c.start)&&s<=fd(c.end);
-function dueIn(c,key){const out=[];for(let d=new Date(c.start);d<=c.end;d=addD(d,1)){
-  const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
-  S[key].forEach(i=>{if(Math.min(+i.day,dim)===d.getDate())out.push({...i,date:new Date(d)})})}return out}
+const FQ={monthly:"Mensual",biweekly:"Quincenal",once:"Pago único"};
+function dueIn(c,key){const out=[],len=Math.max(1,+S.len||14);
+  for(let d=new Date(c.start);d<=c.end;d=addD(d,1)){const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(),s=fd(d);
+    S[key].forEach(i=>{const f=i.freq||"monthly";let hit=false;
+      if(f==="once")hit=i.date===s;
+      else if(f==="biweekly"){const a=pd(i.date||S.ref),df=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(a.getFullYear(),a.getMonth(),a.getDate()))/864e5);hit=df>=0&&df%len===0}
+      else hit=Math.min(+i.day,dim)===d.getDate();
+      if(hit)out.push({...i,date:new Date(d)})})}return out}
 const sum=a=>a.reduce((t,i)=>t+(+i.amount||0),0);
 
+function hits(i,d,len){const f=i.freq||"monthly";if(f==="once")return i.date===fd(d);
+  if(f==="biweekly"){const a=pd(i.date||S.ref),df=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(a.getFullYear(),a.getMonth(),a.getDate()))/864e5);return df>=0&&df%len===0}
+  return Math.min(+i.day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())===d.getDate()}
+function hist(){const t=today(),len=Math.max(1,+S.len||14),tx=[];
+  [["rec","Pago recurrente"],["subs","Suscripción"]].forEach(([k,cat])=>S[k].forEach(i=>{
+    for(let d=cycle(pd(i.created||S.ref)).start;d<=t;d=addD(d,1))if(hits(i,d,len))tx.push({n:i.name,a:i.amount,d:new Date(d),c:cat+" · "+FQ[i.freq||"monthly"]})}));
+  S.vars.forEach(i=>{const d=pd(i.date);if(d<=t)tx.push({n:i.name,a:i.amount,d,c:"Gasto variable"})});
+  tx.sort((x,y)=>y.d-x.d||x.n.localeCompare(y.n));
+  if(!tx.length){$("hist").innerHTML='<p class="empty">Todavía no hay pagos ejecutados. Aparecerán aquí cuando llegue su fecha.</p>';return}
+  let h="",last="";
+  tx.slice(0,60).forEach(x=>{const k=fd(x.d),df=Math.round((t-x.d)/864e5);
+    if(k!==last){last=k;h+='<div class="dh">'+(df===0?"Hoy":df===1?"Ayer":x.d.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"}))+"</div>"}
+    h+='<div class="tx"><div class="av">'+esc(x.n.trim().charAt(0).toUpperCase())+'</div><div class="n">'+esc(x.n)+"<span>"+x.c+"</span></div><b>−"+money(x.a)+"</b></div>"});
+  $("hist").innerHTML=h}
 function home(){const c=cycle(today());
   $("cyc").textContent="Quincena del "+dl(c.start)+" al "+dl(c.end);
   const inc=(+S.salary||0)+sum(S.extras.filter(i=>inC(i.date,c)));
@@ -154,9 +179,9 @@ function home(){const c=cycle(today());
   const ah=sum(S.sav.filter(i=>inC(i.date,c)));
   $("avail").textContent=money(inc-gas-ah);
   $("sum").innerHTML=[["Ingresos",inc],["Gastos",gas],["Ahorro",ah]].map(([k,v])=>"<div><small>"+k+"</small><b>"+money(v)+"</b></div>").join("");
-  $("next").textContent="Próximo cobro: "+c.next.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"})}
+  $("next").textContent="Próximo cobro: "+c.next.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"});hist()}
 
-function adder(key,mode){const box=$("a-"+key);
+function adderDate(key,mode){const box=$("a-"+key);
   box.innerHTML='<div class="row"><input data-f="name" placeholder="Nombre"><input data-f="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Monto">'+
   (mode==="day"?'<input data-f="day" type="number" min="1" max="31" placeholder="Día del mes">':'<input data-f="date" type="date" value="'+fd(today())+'">')+
   '<button class="btn">Añadir</button></div>';
@@ -165,13 +190,29 @@ function adder(key,mode){const box=$("a-"+key);
     const it={id:Date.now()+Math.random(),name:g("name").trim(),amount};
     if(mode==="day"){const d=parseInt(g("day"));if(!(d>=1&&d<=31))return;it.day=d}else{if(!g("date"))return;it.date=g("date")}
     S[key].push(it);save();list(key,mode);adder(key,mode);home()}}
-function list(key,mode){const a=[...S[key]].sort((x,y)=>mode==="day"?x.day-y.day:y.date.localeCompare(x.date));
-  $("l-"+key).innerHTML=(a.length?a.map(i=>'<div class="item"><div class="n">'+esc(i.name)+"<span>"+(mode==="day"?"Día "+i.day+" de cada mes":dl(pd(i.date)))+"</span></div><b>"+money(i.amount)+'</b><button class="x" data-k="'+key+'" data-id="'+i.id+'" aria-label="Eliminar">×</button></div>').join("")+'<div class="tot"><span>Total</span><span>'+money(sum(a))+"</span></div>":'<p class="empty">Aún no hay registros.</p>');
-  $("l-"+key).querySelectorAll(".x").forEach(b=>b.onclick=()=>{S[key]=S[key].filter(i=>String(i.id)!==b.dataset.id);save();list(key,mode);home()})}
+function adder(key,mode,it){
+  if(mode==="date")return adderDate(key,mode);
+  const box=$("a-"+key),e=it||{},fq=e.freq||"monthly";
+  box.innerHTML='<div class="row"><input data-f="name" placeholder="Nombre" value="'+esc(e.name||"")+'"><input data-f="amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Monto" value="'+(e.amount??"")+'"><select data-f="freq" aria-label="Frecuencia">'+Object.keys(FQ).map(k=>'<option value="'+k+'"'+(k===fq?" selected":"")+">"+FQ[k]+"</option>").join("")+'</select><input data-f="day" type="number" min="1" max="31" placeholder="Día del mes" value="'+(e.day||"")+'"><input data-f="date" type="date" aria-label="Fecha" value="'+(e.date||(fq==="biweekly"?S.ref:fd(today())))+'"><button class="btn" data-s="1">'+(it?"Guardar":"Añadir")+"</button>"+(it?'<button class="btn alt" data-c="1">Cancelar</button>':"")+'</div><p class="sub" data-h="1"></p>';
+  const g=f=>box.querySelector('[data-f="'+f+'"]'),sync=()=>{const f=g("freq").value;g("day").hidden=f!=="monthly";g("date").hidden=f==="monthly";
+    box.querySelector("[data-h]").textContent={monthly:"Se cobra ese día de cada mes.",biweekly:"Se cobra en cada quincena a partir de la fecha del primer pago.",once:"Se cobra solo en esa fecha y no se repite."}[f]};
+  g("freq").onchange=()=>{if(g("freq").value==="biweekly"&&!it)g("date").value=S.ref;sync()};sync();
+  if(it)box.querySelector("[data-c]").onclick=()=>adder(key,mode);
+  box.querySelector("[data-s]").onclick=()=>{const amount=parseFloat(g("amount").value),f=g("freq").value;
+    if(!g("name").value.trim()||!(amount>=0))return;
+    const n={id:e.id||Date.now()+Math.random(),name:g("name").value.trim(),amount,freq:f,created:e.created||fd(today())};
+    if(f==="monthly"){const d=parseInt(g("day").value);if(!(d>=1&&d<=31))return;n.day=d}else{if(!g("date").value)return;n.date=g("date").value}
+    S[key]=it?S[key].map(x=>x.id===it.id?n:x):[...S[key],n];save();list(key,mode);adder(key,mode);home()}}
+function meta(i,mode){if(mode!=="day")return dl(pd(i.date));const f=i.freq||"monthly";
+  return f==="monthly"?"Mensual · día "+i.day:f==="biweekly"?"Quincenal · desde "+dl(pd(i.date||S.ref)):"Pago único · "+dl(pd(i.date))}
+function list(key,mode){const a=[...S[key]].sort((x,y)=>mode==="day"?x.name.localeCompare(y.name):y.date.localeCompare(x.date));
+  $("l-"+key).innerHTML=(a.length?a.map(i=>'<div class="item"><div class="n">'+esc(i.name)+"<span>"+meta(i,mode)+"</span></div><b>"+money(i.amount)+"</b>"+(mode==="day"?'<button class="x" data-e="'+i.id+'" aria-label="Editar">✎</button>':"")+'<button class="x" data-id="'+i.id+'" aria-label="Eliminar">×</button></div>').join("")+'<div class="tot"><span>Total registrado</span><span>'+money(sum(a))+"</span></div>":'<p class="empty">Aún no hay registros.</p>');
+  $("l-"+key).querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{S[key]=S[key].filter(i=>String(i.id)!==b.dataset.id);save();list(key,mode);home()});
+  $("l-"+key).querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>{adder(key,mode,S[key].find(i=>String(i.id)===b.dataset.e));$("a-"+key).scrollIntoView({behavior:"smooth",block:"center"})})}
 
 function showDue(){const c=cycle(today());
   const a=[...dueIn(c,"rec"),...dueIn(c,"subs")].sort((x,y)=>x.date-y.date);
-  $("dueList").innerHTML=(a.length?a.map(i=>'<div class="item"><div class="n">'+esc(i.name)+"<span>"+i.date.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"short"})+"</span></div><b>"+money(i.amount)+"</b></div>").join("")+'<div class="tot"><span>Total</span><span>'+money(sum(a))+"</span></div>":'<p class="empty">No tienes pagos recurrentes en esta quincena.</p>');
+  $("dueList").innerHTML=(a.length?a.map(i=>'<div class="item"><div class="n">'+esc(i.name)+"<span>"+FQ[i.freq||"monthly"]+" · "+i.date.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"short"})+"</span></div><b>"+money(i.amount)+"</b></div>").join("")+'<div class="tot"><span>Total</span><span>'+money(sum(a))+"</span></div>":'<p class="empty">No tienes pagos recurrentes en esta quincena.</p>');
   $("modal").classList.add("show");S.popupCycle=fd(c.start);save()}
 
 function drawCal(){const y=cal.getFullYear(),m=cal.getMonth();
